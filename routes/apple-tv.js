@@ -293,7 +293,7 @@ router.get("/platforms", async (req, res) => {
 // 📤 Export
 module.exports = {
   path: "/api/VA",
-  name: "VexelDev Media Downloader",
+  name: "VADev Media Downloader",
   type: "get",
   url: `${global.t || "http://localhost:3000"}/api/VA/download?url=https://www.tiktok.com/@user/video/123`,
   logo: "https://cdn-icons-png.flaticon.com/512/892/892303.png",
