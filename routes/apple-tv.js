@@ -17,136 +17,287 @@ const PROFESSIONAL_HEADERS = {
   Pragma: "no-cache",
 };
 
-const FEED_URL = "https://www.apple.com/newsroom/newsroom.everydayfeed.json";
+// ⚙️ Config
+const API = "https://api.vexeldev.bond";
+const TIMEOUT = 65000;
+const MAX_ROWS = 8;
 
-// 🔽 FUNCTION: Fetch & normalize Apple Newsroom feed
-const fetchAppleNews = async () => {
-  const { data } = await axios.get(FEED_URL, {
-    headers: PROFESSIONAL_HEADERS,
-    timeout: 30000,
-  });
+const SEARCH = [
+  "youtube",
+  "ytmusic",
+  "instagram",
+  "x",
+  "capcut",
+  "dailymotion",
+  "pinterest",
+  "spotify",
+  "soundcloud",
+  "bandcamp",
+  "twitch",
+  "bluesky",
+];
+const DOWNLOAD_ONLY = ["tiktok", "threads", "likee", "telegram", "tumblr", "kick"];
+const PLATFORMS = [...SEARCH, ...DOWNLOAD_ONLY];
 
-  const tiles = data?.results?.tiles || [];
+const LABELS = {
+  youtube: "YouTube",
+  ytmusic: "YouTube Music",
+  instagram: "Instagram",
+  x: "X (Twitter)",
+  capcut: "CapCut",
+  dailymotion: "Dailymotion",
+  pinterest: "Pinterest",
+  spotify: "Spotify",
+  soundcloud: "SoundCloud",
+  bandcamp: "Bandcamp",
+  twitch: "Twitch",
+  bluesky: "Bluesky",
+  tiktok: "TikTok",
+  threads: "Threads",
+  likee: "Likee",
+  telegram: "Telegram",
+  tumblr: "Tumblr",
+  kick: "Kick",
+};
+const labelOf = (key) => LABELS[key] || key;
 
-  return tiles.map((t) => ({
-    category: t.category || t.eyebrow || "NEWS",
-    headline: t.headline || "",
-    date: t.time || "",
-    timestamp: t.ts || "",
-    url: t.metadata?.url ? `https://www.apple.com${t.metadata.url}` : "",
-    image: t.image?.metadata?.srcs?.large
-      ? `https://www.apple.com${t.image.metadata.srcs.large}`
-      : "",
-  }));
+const isLink = (s) => /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(String(s || "").trim());
+
+const normalizeDuration = (duration) => {
+  if (duration === null || duration === undefined || duration === "") return null;
+  const num = Number(duration);
+  if (!Number.isFinite(num) || num <= 0) return duration;
+  return num > 10000 ? Math.round(num / 1000) : Math.round(num);
 };
 
-// 🎯 Endpoint 1: GET /api/applenews/news?q=<keyword>&limit=15
-router.get("/news", async (req, res) => {
-  try {
-    const { q, limit } = req.query;
-    const max = Math.min(Math.max(parseInt(limit) || 15, 1), 50);
+// 🔽 FUNCTION: Call VexelDev API with timeout
+const api = async (path, params) => {
+  const queryString = params ? `?${new URLSearchParams(params).toString()}` : "";
+  const url = `${API}${path}${queryString}`;
 
-    // ⚙️ Fetch feed
-    let news = await fetchAppleNews();
-    if (!news.length) {
-      return res.status(404).json({
+  const response = await axios.get(url, {
+    headers: PROFESSIONAL_HEADERS,
+    timeout: TIMEOUT,
+  });
+
+  const data = response?.data;
+  if (!data || typeof data !== "object") {
+    throw new Error("API a répondu avec un format invalide");
+  }
+  if (data.success === false) {
+    throw new Error(data.error || data.message || "API a répondu avec une erreur");
+  }
+  return data;
+};
+
+// 🔽 FUNCTION: Pick best format (video → image → audio, skip m3u8)
+const pickFormat = (formats) => {
+  const list = Array.isArray(formats) ? formats.filter((f) => f && f.url) : [];
+  if (!list.length) return null;
+
+  const isM3u8 = (f) =>
+    /m3u8/i.test(String(f.ext || "")) || /\.m3u8(\?|$)/i.test(String(f.url || ""));
+
+  const video = list.find(
+    (f) => (f.kind === "video" || f.kind === "file") && !isM3u8(f)
+  );
+  if (video) return video;
+
+  const image = list.find((f) => f.kind === "image" || f.kind === "photo");
+  if (image) return image;
+
+  const audio = list.find(
+    (f) =>
+      f.kind === "audio" ||
+      /^(mp3|m4a|opus|ogg|wav|aac)$/i.test(String(f.ext || ""))
+  );
+  if (audio) return audio;
+
+  return list.find((f) => !isM3u8(f)) || null;
+};
+
+// 🎯 Endpoint 1: GET /api/VA/download?url=<link>
+router.get("/download", async (req, res) => {
+  try {
+    const rawUrl = req.query?.url;
+    const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
+
+    if (!url) {
+      return res.status(400).json({
         status: false,
-        error: "🔍 Aucune actualité disponible pour le moment. Réessayez plus tard.",
+        error: "❌ Paramètre manquant : url",
+        example: `${global.t || "http://localhost:3000"}/api/VA/download?url=https://www.tiktok.com/@user/video/123`,
       });
     }
 
-    // 🔍 Optional keyword filter
-    if (q && q.trim()) {
-      const keyword = q.trim().toLowerCase();
-      news = news.filter((n) => n.headline.toLowerCase().includes(keyword));
-      if (!news.length) {
-        return res.status(404).json({
-          status: false,
-          error: `🔍 Aucune actualité trouvée pour "${q}"`,
-        });
-      }
+    if (!isLink(url)) {
+      return res.status(400).json({
+        status: false,
+        error: "❌ Lien invalide (doit commencer par http:// ou https://)",
+      });
     }
 
-    // ✅ Success Response (Array)
+    const info = await api("/api/download/all", { url });
+    const rawFormats = Array.isArray(info.formats)
+      ? info.formats
+      : Array.isArray(info.data?.formats)
+        ? info.data.formats
+        : [];
+
+    const format = pickFormat(rawFormats);
+    if (!format) {
+      return res.status(404).json({
+        status: false,
+        error: "❌ Aucun fichier téléchargeable trouvé dans ce lien",
+      });
+    }
+
+    const ext = format.ext || "mp4";
+    const kind =
+      format.kind ||
+      (/^(mp3|m4a|opus|ogg|wav|aac)$/i.test(ext) ? "audio" : "video");
+
     return res.json({
       status: true,
-      query: q || null,
-      count: news.length,
-      returned: Math.min(news.length, max),
-      results: news.slice(0, max),
+      platform: info.platform || "",
+      label: labelOf(info.platform || ""),
+      title: info.title || "",
+      uploader: info.uploader || "",
+      duration: normalizeDuration(info.duration),
+      thumbnail: info.thumbnail || info.cover || "",
+      format: {
+        kind,
+        ext,
+        quality: format.quality || "",
+        size: format.size || null,
+        url: format.url,
+      },
+      allFormats: rawFormats
+        .filter((f) => f && f.url)
+        .map((f) => ({
+          kind: f.kind || "",
+          ext: f.ext || "",
+          quality: f.quality || "",
+          size: f.size || null,
+          url: f.url,
+        })),
     });
   } catch (err) {
-    console.error("❌ Error fetching Apple News:", err.message);
+    console.error("❌ Error downloading:", err.message);
+    return res
+      .status(
+        err.response?.status &&
+          err.response.status >= 400 &&
+          err.response.status < 500
+          ? err.response.status
+          : 500
+      )
+      .json({
+        status: false,
+        error:
+          err.code === "ECONNABORTED"
+            ? "⏱️ Le serveur a mis trop de temps à répondre, réessayez"
+            : err.response?.data?.error || err.message || "Erreur inattendue",
+      });
+  }
+});
+
+// 🎯 Endpoint 2: GET /api/VA/search?platform=youtube&q=<query>
+router.get("/search", async (req, res) => {
+  try {
+    const platform =
+      typeof req.query?.platform === "string" ? req.query.platform.trim() : "";
+    const q = typeof req.query?.q === "string" ? req.query.q.trim() : "";
+
+    if (!platform || !q) {
+      return res.status(400).json({
+        status: false,
+        error: "❌ Paramètres manquants : platform et q sont obligatoires",
+        example: `${global.t || "http://localhost:3000"}/api/VA/search?platform=youtube&q=quran`,
+      });
+    }
+
+    const pf = platform.toLowerCase();
+    if (!SEARCH.includes(pf)) {
+      return res.status(400).json({
+        status: false,
+        error: `❌ La plateforme "${platform}" ne supporte pas la recherche`,
+        supportedPlatforms: SEARCH,
+      });
+    }
+
+    const params = { platform: pf, q };
+    if (pf === "pinterest" && /^(فيديو|video|-v)\s+/i.test(q)) {
+      params.q = q.replace(/^(فيديو|video|-v)\s+/i, "").trim();
+      params.video = "1";
+    }
+
+    const data = await api("/api/download/all", params);
+    const rawResults = Array.isArray(data.results)
+      ? data.results
+      : Array.isArray(data.data)
+        ? data.data
+        : [];
+    const results = rawResults.slice(0, MAX_ROWS);
+
+    if (!results.length) {
+      return res.status(404).json({
+        status: false,
+        error: `🔍 Aucun résultat pour "${params.q}" sur ${labelOf(pf)}`,
+      });
+    }
+
+    return res.json({
+      status: true,
+      platform: pf,
+      label: labelOf(pf),
+      query: params.q,
+      count: data.count || results.length,
+      results: results.map((r) => ({
+        title: r.title || r.id || "",
+        type: r.type || "media",
+        uploader: r.uploader || "",
+        url: r.url || r.media || "",
+      })),
+    });
+  } catch (err) {
+    console.error("❌ Error searching:", err.message);
     return res.status(500).json({
       status: false,
-      error: err.response?.status
-        ? `Erreur Apple HTTP ${err.response.status}`
-        : err.message || "Erreur inattendue",
+      error:
+        err.code === "ECONNABORTED"
+          ? "⏱️ Le serveur a mis trop de temps à répondre, réessayez"
+          : err.response?.data?.error || err.message || "Erreur inattendue",
     });
   }
 });
 
-// 🎯 Endpoint 2: GET /api/applenews/item?index=<n>&q=<keyword>
-router.get("/item", async (req, res) => {
+// 🎯 Endpoint 3: GET /api/VA/platforms — list supported platforms
+router.get("/platforms", async (req, res) => {
   try {
-    // ✅ Validation
-    const { index, q } = req.query;
-    if (index === undefined || index === "") {
-      return res.status(400).json({
-        status: false,
-        error: "❌ Paramètre manquant : index (numéro de l'article, à partir de 0)",
-        example: `${global.t || "http://localhost:3000"}/api/applenews/item?index=0`,
-      });
-    }
-
-    const idx = parseInt(index);
-    if (isNaN(idx) || idx < 0) {
-      return res.status(400).json({
-        status: false,
-        error: "❌ Index invalide (doit être un entier ≥ 0)",
-      });
-    }
-
-    // ⚙️ Fetch feed (with optional keyword filter)
-    let news = await fetchAppleNews();
-    if (q && q.trim()) {
-      const keyword = q.trim().toLowerCase();
-      news = news.filter((n) => n.headline.toLowerCase().includes(keyword));
-    }
-
-    const item = news[idx];
-    if (!item) {
-      return res.status(404).json({
-        status: false,
-        error: `⚠️ Aucun article à l'index ${idx}${q ? ` pour "${q}"` : ""}. Total: ${news.length} articles.`,
-      });
-    }
-
-    // ✅ Success Response
     return res.json({
       status: true,
-      index: idx,
-      ...item,
+      total: PLATFORMS.length,
+      searchAndDownload: SEARCH.map((k) => ({ key: k, label: labelOf(k) })),
+      downloadOnly: DOWNLOAD_ONLY.map((k) => ({ key: k, label: labelOf(k) })),
     });
   } catch (err) {
-    console.error("❌ Error fetching Apple News item:", err.message);
+    console.error("❌ Error:", err.message);
     return res.status(500).json({
       status: false,
-      error: err.response?.status
-        ? `Erreur Apple HTTP ${err.response.status}`
-        : err.message || "Erreur inattendue",
+      error: err.message || "Erreur inattendue",
     });
   }
 });
 
 // 📤 Export
 module.exports = {
-  path: "/api/applenews",
-  name: "Apple Newsroom Feed",
+  path: "/api/VA",
+  name: "VexelDev Media Downloader",
   type: "get",
-  url: `${global.t || "http://localhost:3000"}/api/applenews/news?limit=15`,
-  logo: "https://www.apple.com/newsroom/images/apple-logo.png",
-  category: "news",
-  info: "Dernières actualités officielles d'Apple (Newsroom) avec recherche par mot-clé et images",
+  url: `${global.t || "http://localhost:3000"}/api/VA/download?url=https://www.tiktok.com/@user/video/123`,
+  logo: "https://cdn-icons-png.flaticon.com/512/892/892303.png",
+  category: "download",
+  info: "Téléchargeur multimédia multi-plateformes (TikTok, YouTube, Instagram...) avec recherche intégrée via VexelDev API",
   router,
 };
