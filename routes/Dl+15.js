@@ -116,7 +116,7 @@ const pickFormat = (formats) => {
   return list.find((f) => !isM3u8(f)) || null;
 };
 
-// 🎯 Endpoint 1: GET /api/VA/download?url=<link>
+// 🎯 Endpoint 1: GET /api/vexel/download?url=<link>
 router.get("/download", async (req, res) => {
   try {
     const rawUrl = req.query?.url;
@@ -126,7 +126,7 @@ router.get("/download", async (req, res) => {
       return res.status(400).json({
         status: false,
         error: "❌ Paramètre manquant : url",
-        example: `${global.t || "http://localhost:3000"}/api/VA/download?url=https://www.tiktok.com/@user/video/123`,
+        example: `${global.t || "http://localhost:3000"}/api/vexel/download?url=https://www.tiktok.com/@user/video/123`,
       });
     }
 
@@ -202,7 +202,7 @@ router.get("/download", async (req, res) => {
   }
 });
 
-// 🎯 Endpoint 2: GET /api/VA/search?platform=youtube&q=<query>
+// 🎯 Endpoint 2: GET /api/vexel/search?platform=youtube&q=<query>
 router.get("/search", async (req, res) => {
   try {
     const platform =
@@ -213,7 +213,7 @@ router.get("/search", async (req, res) => {
       return res.status(400).json({
         status: false,
         error: "❌ Paramètres manquants : platform et q sont obligatoires",
-        example: `${global.t || "http://localhost:3000"}/api/VA/search?platform=youtube&q=quran`,
+        example: `${global.t || "http://localhost:3000"}/api/vexel/search?platform=youtube&q=quran`,
       });
     }
 
@@ -272,7 +272,7 @@ router.get("/search", async (req, res) => {
   }
 });
 
-// 🎯 Endpoint 3: GET /api/VA/platforms — list supported platforms
+// 🎯 Endpoint 3: GET /api/vexel/platforms — list supported platforms
 router.get("/platforms", async (req, res) => {
   try {
     return res.json({
@@ -292,12 +292,12 @@ router.get("/platforms", async (req, res) => {
 
 // 📤 Export
 module.exports = {
-  path: "/api/VA",
-  name: "VA,Dev Media Downloader",
+  path: "/api/vexel",
+  name: "VexelDev Media Downloader",
   type: "get",
-  url: `${global.t || "http://localhost:3000"}/api/VA/download?url=https://www.tiktok.com/@user/video/123`,
+  url: `${global.t || "http://localhost:3000"}/api/vexel/download?url=https://www.tiktok.com/@user/video/123`,
   logo: "https://cdn-icons-png.flaticon.com/512/892/892303.png",
   category: "download",
-  info: "Téléchargeur multimédia multi-plateformes (TikTok, YouTube, Instagram...) avec recherche intégrée via VA,Dev API",
+  info: "Téléchargeur multimédia multi-plateformes (TikTok, YouTube, Instagram...) avec recherche intégrée via VexelDev API",
   router,
 };
